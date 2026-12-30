@@ -1,0 +1,5 @@
+# Never commit personal saves, screenshots or builds
+CmMgrC*
+*.png
+*.exe
+__pycache__/
