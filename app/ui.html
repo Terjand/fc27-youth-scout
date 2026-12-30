@@ -25,7 +25,6 @@ h2 { font-size:14px; margin:0 0 8px; color:var(--dim); font-weight:600; }
 .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; overflow-x:auto; min-height:120px; }
 .bar { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px; align-items:center; }
 .filters { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-.filters span { color:var(--dim); }
 .bar input { width:64px; background:var(--bg); border:1px solid var(--line); border-radius:5px; padding:4px 6px; }
 table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
 th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
@@ -62,11 +61,10 @@ td.pot { font-weight:700; color:var(--accent); }
         <button role="tab" id="tab-reports" aria-controls="out"></button>
         <button role="tab" id="tab-academy" aria-controls="out"></button>
       </div>
-      <div class="filters" role="group" aria-label="Minimum values">
-        <span>Minimum</span>
-        <label>Age <input type="number" id="minAge" min="0" max="99" value="0"></label>
-        <label>Overall <input type="number" id="minOverall" min="0" max="99" value="0"></label>
-        <label>Potential <input type="number" id="minPotential" min="0" max="99" value="0"></label>
+      <div class="filters" role="group" aria-label="Filters">
+        <label>Max age <input type="number" id="maxAge" min="0" max="99" placeholder="Any"></label>
+        <label>Min overall <input type="number" id="minOverall" min="0" max="99" value="0"></label>
+        <label>Min potential <input type="number" id="minPotential" min="0" max="99" value="0"></label>
       </div>
     </div>
     <div id="out" role="tabpanel" aria-live="polite">Choose the folder that holds your career saves. Their names start with CmMgrC.</div>
@@ -247,7 +245,7 @@ let players = [], sort = {key: "potential", dir: -1}, job = 0, saves = [], folde
 const token = new URLSearchParams(location.search).get("t");
 const api = (path, q = {}) => path + "?" + new URLSearchParams({t: token, ...q});
 
-for (const id of ["minAge", "minOverall", "minPotential"]) $(id).oninput = draw;
+for (const id of ["maxAge", "minOverall", "minPotential"]) $(id).oninput = draw;
 $("follow").onchange = () => { if ($("follow").checked && saves.length && saves[0].name !== shown?.name) show(saves[0]); };
 $("browse").onclick = () => changeFolder({browse: "1"});
 $("folderForm").onsubmit = e => { e.preventDefault(); changeFolder({path: $("path").value}); };
@@ -336,9 +334,9 @@ function draw() {
   const cols = TABS[tab].cols;
   players = found[tab];
   if (!cols.some(([key]) => key === sort.key)) sort = {key: "potential", dir: -1};
-  const min = id => +$(id).value || 0, k = sort.key;
-  const list = players.filter(p => p.age >= min("minAge") && p.overall >= min("minOverall") && p.potential >= min("minPotential")).sort((a, b) => sort.dir * (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : a[k] - b[k]) || b.potential - a.potential);
-  if (!list.length) return message(players.length ? "No players match these minimums." : TABS[tab].empty);
+  const maxAge = +$("maxAge").value || Infinity, min = id => +$(id).value || 0, k = sort.key;
+  const list = players.filter(p => p.age <= maxAge && p.overall >= min("minOverall") && p.potential >= min("minPotential")).sort((a, b) => sort.dir * (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : a[k] - b[k]) || b.potential - a.potential);
+  if (!list.length) return message(players.length ? "No players match these filters." : TABS[tab].empty);
   const table = el("table"), head = el("tr"), body = el("tbody"), thead = el("thead");
   for (const [key, label] of cols) {
     const th = el("th"), b = el("button", label + (key === k ? (sort.dir < 0 ? " ▼" : " ▲") : ""));
