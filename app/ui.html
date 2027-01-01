@@ -10,6 +10,7 @@
 :root { color-scheme: light dark; --bg:#f4f6f5; --panel:#fff; --text:#17211d; --dim:#5d6b65; --line:#d8dfdb; --accent:#0b7a53; --sel:#e0f2ea; --bad:#b3261e; }
 @media (prefers-color-scheme: dark) { :root { --bg:#111815; --panel:#1a2420; --text:#e8efec; --dim:#9aaba3; --line:#2d3b35; --accent:#4cc795; --sel:#203b30; --bad:#ff8a80; } }
 * { box-sizing: border-box; }
+[hidden] { display:none !important; }
 body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI",system-ui,sans-serif; }
 header { display:flex; gap:16px; align-items:center; flex-wrap:wrap; padding:16px 24px; border-bottom:1px solid var(--line); background:var(--panel); }
 h1 { font-size:19px; margin:0; margin-right:auto; }
@@ -42,7 +43,6 @@ td.pot { font-weight:700; color:var(--accent); }
 #status, #version { color:var(--dim); font-size:13px; margin:10px 0 0; }
 .follow { display:block; margin-bottom:10px; font-size:14px; }
 #splash { position:fixed; inset:0; z-index:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:var(--bg); }
-#splash[hidden] { display:none; }
 #phase { margin:0; }
 #track { width:240px; height:6px; border-radius:3px; background:var(--line); overflow:hidden; visibility:hidden; }
 #fill { height:100%; width:0; background:var(--accent); transition:width .15s; }
