@@ -62,6 +62,7 @@ td.pot { font-weight:700; color:var(--accent); }
         <button role="tab" id="tab-academy" aria-controls="out"></button>
       </div>
       <div class="filters" role="group" aria-label="Filters">
+        <label>Min age <input type="number" id="minAge" min="0" max="99" value="0"></label>
         <label>Max age <input type="number" id="maxAge" min="0" max="99" placeholder="Any"></label>
         <label>Min overall <input type="number" id="minOverall" min="0" max="99" value="0"></label>
         <label>Min potential <input type="number" id="minPotential" min="0" max="99" value="0"></label>
@@ -206,6 +207,23 @@ const FCScout = (() => {
     }
     return `(player ${id})`;
   }
+  // Market values, stored only for players the club owns: tag, 1 1 1, count, then (id, value) pairs.
+  function findValues(d, known) {
+    const v = view(d), sig = [0x6d, 0x6c, 0x76, 0x70, 1, 1, 1];
+    next: for (let p = indexOf(d, sig); p >= 0; p = indexOf(d, sig, p + 1)) {
+      const start = p + 11, values = new Map();
+      if (start > d.length) break;
+      const n = v.getUint32(p + 7, true);
+      if (!n || n > 1000 || start + n * 8 > d.length) continue;
+      for (let i = 0; i < n; i++) {
+        const id = v.getUint32(start + i * 8, true);
+        if (!known.has(id)) continue next;
+        values.set(id, v.getUint32(start + i * 8 + 4, true));
+      }
+      return values;
+    }
+    return new Map();
+  }
   function analyze(raw, decompress) {
     const d = unpack(raw, decompress), t = loadTables(d);
     if (!t.CZUM || !t.zlrC) fail("No career player data found. Is this a manager career save?");
@@ -225,7 +243,8 @@ const FCScout = (() => {
     const scouts = new Set(rows(d, t.zlrC, {id: ["Ekyv", 0]}).map(r => r.id)), reports = [];
     if (scouts.size) for (const [scout, ids] of findReports(d, scouts, players)) for (const id of ids) reports.push({scout: scout + 1, ...describe(id, 20)});
     // The academy table stores plain ids, unlike the players table.
-    const academy = t.IOmq ? rows(d, t.IOmq, {id: ["ykFq", 0]}).map(r => describe(r.id, 25)) : [];
+    const values = findValues(d, players);
+    const academy = t.IOmq ? rows(d, t.IOmq, {id: ["ykFq", 0]}).map(r => ({...describe(r.id, 25), value: values.get(r.id) ?? null})) : [];
     return {reports: reports.sort(best), academy: academy.sort(best)};
   }
   return {analyze};
@@ -238,14 +257,14 @@ const el = (tag, text) => { const e = document.createElement(tag); if (text !== 
 const BASE = [["name","Name"],["pos","Position"],["age","Age"],["nation","Nation"],["overall","Overall"],["potential","Potential"]];
 const TABS = {
   reports: {label: "Scout reports", cols: [...BASE, ["scout","Scout"]], empty: "Your scouts have no players waiting in this save."},
-  academy: {label: "Youth academy", cols: [...BASE, ["joined","Joined"]], empty: "There are no players in your youth academy in this save."},
+  academy: {label: "Youth academy", cols: [...BASE, ["value","Value"], ["joined","Joined"]], empty: "There are no players in your youth academy in this save."},
 };
 let found = {reports: [], academy: []}, tab = "reports";
 let players = [], sort = {key: "potential", dir: -1}, job = 0, saves = [], folder = null, shown = null, version = null;
 const token = new URLSearchParams(location.search).get("t");
 const api = (path, q = {}) => path + "?" + new URLSearchParams({t: token, ...q});
 
-for (const id of ["maxAge", "minOverall", "minPotential"]) $(id).oninput = draw;
+for (const id of ["minAge", "maxAge", "minOverall", "minPotential"]) $(id).oninput = draw;
 $("follow").onchange = () => { if ($("follow").checked && saves.length && saves[0].name !== shown?.name) show(saves[0]); };
 $("browse").onclick = () => changeFolder({browse: "1"});
 $("folderForm").onsubmit = e => { e.preventDefault(); changeFolder({path: $("path").value}); };
@@ -323,6 +342,10 @@ for (const name of Object.keys(TABS)) {
     tab = name === "reports" ? "academy" : "reports"; draw(); $("tab-" + tab).focus();
   };
 }
+function money(n) {
+  if (n === null) return "–";
+  return n >= 1e6 ? +(n / 1e6).toFixed(2) + "M" : n >= 1e3 ? +(n / 1e3).toFixed(1) + "K" : String(n);
+}
 function draw() {
   for (const [name, t] of Object.entries(TABS)) {
     const b = $("tab-" + name);
@@ -335,18 +358,18 @@ function draw() {
   players = found[tab];
   if (!cols.some(([key]) => key === sort.key)) sort = {key: "potential", dir: -1};
   const maxAge = +$("maxAge").value || Infinity, min = id => +$(id).value || 0, k = sort.key;
-  const list = players.filter(p => p.age <= maxAge && p.overall >= min("minOverall") && p.potential >= min("minPotential")).sort((a, b) => sort.dir * (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : a[k] - b[k]) || b.potential - a.potential);
+  const list = players.filter(p => p.age >= min("minAge") && p.age <= maxAge && p.overall >= min("minOverall") && p.potential >= min("minPotential")).sort((a, b) => sort.dir * (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : a[k] - b[k]) || b.potential - a.potential);
   if (!list.length) return message(players.length ? "No players match these filters." : TABS[tab].empty);
   const table = el("table"), head = el("tr"), body = el("tbody"), thead = el("thead");
   for (const [key, label] of cols) {
     const th = el("th"), b = el("button", label + (key === k ? (sort.dir < 0 ? " ▼" : " ▲") : ""));
     if (key === k) th.setAttribute("aria-sort", sort.dir < 0 ? "descending" : "ascending");
-    b.onclick = () => { sort = {key, dir: key === k ? -sort.dir : (["overall","potential"].includes(key) ? -1 : 1)}; draw(); };
+    b.onclick = () => { sort = {key, dir: key === k ? -sort.dir : (["overall","potential","value"].includes(key) ? -1 : 1)}; draw(); };
     th.append(b); head.append(th);
   }
   for (const p of list) {
     const tr = el("tr");
-    for (const [key] of cols) { const td = el("td", p[key]); if (key === "potential") td.className = "pot"; tr.append(td); }
+    for (const [key] of cols) { const td = el("td", key === "value" ? money(p[key]) : p[key]); if (key === "potential") td.className = "pot"; tr.append(td); }
     body.append(tr);
   }
   thead.append(head); table.append(thead, body);
