@@ -40,6 +40,7 @@ $sha = (Get-FileHash "$site\download\v9.0.0\FC27-Youth-Scout.exe").Hash
 Set-Content "$site\latest\download\version.json" "{`"version`":`"v1.5.0`",`"sha256`":`"$sha`"}"
 $web = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1', '-d', $site -PassThru -WindowStyle Hidden
 try {
+  Check 'update server' (Until { try { Invoke-RestMethod http://127.0.0.1:8123/latest/download/version.json } catch {} })
   '--- first start of a downloaded file'
   Start-Process "$downloads\FC27-Youth-Scout.exe"
   $w = Until { Window }
@@ -50,7 +51,9 @@ try {
   Start-Sleep 4; Shot 'installed'
 
   '--- window size'
-  Check 'default size' (Near (Size $w) 1150 760) (Size $w)
+  Add-Type -AssemblyName System.Windows.Forms
+  $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea # the test screen is small
+  Check 'default size' (Near (Size $w) ([Math]::Min(1150, $area.Width)) ([Math]::Min(760, $area.Height))) (Size $w)
   [void][Win.Api]::MoveWindow($w.MainWindowHandle, 20, 20, 940, 640, $true); Start-Sleep 4
   CloseAll; Start-Process $desktop; $w = Until { Window }; Start-Sleep 3
   Check 'size is remembered' (Near (Size $w) 940 640) (Size $w)

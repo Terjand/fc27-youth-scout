@@ -18,24 +18,32 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 0 }
       - uses: actions/setup-go@v7
         with: { go-version: stable, cache: false }
       - run: go vet .
       - run: go test -v -timeout 5m .
+  desktop:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v7
+        with: { go-version: stable, cache: false }
       - name: Install, update and window size on a real desktop
-        if: runner.os == 'Windows'
         shell: pwsh
         timeout-minutes: 8
         run: ./windows-test.ps1
       - uses: actions/upload-artifact@v7
-        if: runner.os == 'Windows' && !cancelled()
+        if: ${{ !cancelled() }}
         with:
           name: screenshots
           path: ${{ runner.temp }}/fc27/*.png
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: [test, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
