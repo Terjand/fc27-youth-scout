@@ -6,11 +6,17 @@ It watches your save folder and shows each new save a few seconds after you save
 
 ## Install
 
-1. Download `FC27-Youth-Scout.exe` from the [latest release](https://github.com/Terjand/fc27-youth-scout/releases/latest). Put it in a folder you can write to, not in Program Files.
-2. Open it. Windows may warn you because the app isn't signed: click **More info**, then **Run anyway**.
-3. If it doesn't find your saves by itself, click **Browse…** and choose the folder with files starting with `CmMgrC`.
+1. Download `FC27-Youth-Scout.exe` from the [latest release](https://github.com/Terjand/fc27-youth-scout/releases/latest) and open it.
+2. Windows may warn you because the app isn't signed: click **More info**, then **Run anyway**.
+3. The app installs itself for your Windows user and adds shortcuts to the desktop and the Start menu. Use those from then on; you can delete the downloaded file.
+4. If it doesn't find your saves by itself, click **Browse…** and choose the folder with files starting with `CmMgrC`.
 
-The app looks for a newer version on GitHub each time it opens, and installs it by itself. To turn that off, start it with `-no-update`.
+Each time it opens, the app looks for a newer version on GitHub and installs it before showing your players. To turn that off, start it with `-no-update`.
+
+To uninstall, close the app and delete the two shortcuts and these folders:
+
+- `%LocalAppData%\Programs\FC27YouthScout` (the app)
+- `%AppData%\FC27YouthScout` (settings, and `update.log` if an update goes wrong)
 
 ## Other ways to run it
 

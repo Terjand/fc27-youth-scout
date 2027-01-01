@@ -1,7 +1,7 @@
 name: Build
 on:
   push:
-    branches: [main]
+    branches: ["**"]
     tags: ["v*"]
   pull_request:
 permissions:
@@ -18,25 +18,21 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-go@v7
         with: { go-version: stable, cache: false }
       - run: go vet .
       - run: go test -v -timeout 5m .
-      - name: The app opens its window in Edge
+      - name: Install, update and window size on a real desktop
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          go build -ldflags "-H=windowsgui" -o smoke.exe .
-          $app = Start-Process ./smoke.exe -PassThru
-          $edge = $null
-          foreach ($i in 1..30) {
-            Start-Sleep 1
-            $edge = Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object CommandLine -like '*--app=http://127.0.0.1:*'
-            if ($edge) { break }
-          }
-          if (-not $edge) { throw "no Edge app window" }
-          if ($app.HasExited) { throw "the app stopped" }
-          Stop-Process -Id $app.Id
+        timeout-minutes: 8
+        run: ./windows-test.ps1
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows' && !cancelled()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/fc27/*.png
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test

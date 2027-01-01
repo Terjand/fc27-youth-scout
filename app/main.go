@@ -13,8 +13,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,26 @@ type state struct {
 
 	Version string `json:"version"`
 	Notice  string `json:"notice"`
+
+	Updating progress `json:"updating"`
+	Window   window   `json:"window"`
+}
+
+// progress is what the update screen shows. An empty phase means it is done.
+type progress struct {
+	Phase   string `json:"phase"`
+	Percent int    `json:"percent"`
+}
+
+type window struct {
+	Width  int  `json:"width"`
+	Height int  `json:"height"`
+	Max    bool `json:"max"`
+}
+
+type config struct {
+	Folder string `json:"folder"`
+	Window window `json:"window"`
 }
 
 type app struct {
@@ -48,12 +70,15 @@ type app struct {
 	folder   string
 	pending  map[string]save // as seen on the previous poll
 	ready    map[string]save // unchanged for one full poll, so safe to read
+	view     state           // folder and saves from the last poll
 	current  string          // last state sent, as JSON
 	clients  map[chan string]bool
 	lastSeen time.Time
 	token    string
 	host     string
-	notice   string // update problem to show, if any
+	notice   string // shown under the list of saves
+	updating progress
+	window   window
 }
 
 func scan(folder string) (string, map[string]save, error) {
@@ -101,7 +126,7 @@ func (a *app) poll() {
 	if dir != want {
 		a.folder = dir
 	}
-	st := state{Folder: a.folder, Saves: []save{}, Version: version, Notice: a.notice}
+	st := state{Folder: a.folder, Saves: []save{}}
 	if err != nil {
 		st.Error = "Can't open this folder. Check that it still exists."
 	}
@@ -118,6 +143,14 @@ func (a *app) poll() {
 		st.Saves = append(st.Saves, s)
 	}
 	sort.Slice(st.Saves, func(i, j int) bool { return st.Saves[i].Name > st.Saves[j].Name })
+	a.view = st
+	a.publish()
+}
+
+// publish sends the state to every window if it changed. a.mu must be held.
+func (a *app) publish() {
+	st := a.view
+	st.Version, st.Notice, st.Updating, st.Window = version, a.notice, a.updating, a.window
 	b, _ := json.Marshal(st)
 	if string(b) != a.current {
 		a.current = string(b)
@@ -145,7 +178,7 @@ func (a *app) setFolder(dir string) error {
 	a.mu.Lock()
 	dir = a.folder
 	a.mu.Unlock()
-	return saveConfig(dir)
+	return saveConfig(func(c *config) { c.Folder = dir })
 }
 
 func configPath() (string, error) {
@@ -153,14 +186,35 @@ func configPath() (string, error) {
 	return filepath.Join(dir, "FC27YouthScout", "config.json"), err
 }
 
-func saveConfig(folder string) error {
+var configMu sync.Mutex
+
+func loadConfig() config {
+	c := config{}
+	if p, err := configPath(); err == nil {
+		if b, err := os.ReadFile(p); err == nil {
+			json.Unmarshal(b, &c)
+		}
+	}
+	if c.Window.Width < 300 || c.Window.Height < 200 {
+		c.Window = window{Width: 1150, Height: 760}
+	}
+	return c
+}
+
+func saveConfig(change func(*config)) error {
+	configMu.Lock()
+	defer configMu.Unlock()
+	c := loadConfig()
+	change(&c)
 	p, err := configPath()
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(p), 0o755)
 	}
 	if err == nil {
-		b, _ := json.Marshal(map[string]string{"folder": folder})
-		err = os.WriteFile(p, b, 0o644)
+		b, _ := json.Marshal(c)
+		if err = os.WriteFile(p+".new", b, 0o644); err == nil {
+			err = os.Rename(p+".new", p)
+		}
 	}
 	if err != nil {
 		return errors.New("The folder is open, but the app couldn't remember it for next time.")
@@ -168,14 +222,9 @@ func saveConfig(folder string) error {
 	return nil
 }
 
-func startFolder() string {
-	if p, err := configPath(); err == nil {
-		if b, err := os.ReadFile(p); err == nil {
-			var c struct{ Folder string }
-			if json.Unmarshal(b, &c) == nil && c.Folder != "" {
-				return c.Folder
-			}
-		}
+func startFolder(cfg config) string {
+	if cfg.Folder != "" {
+		return cfg.Folder
 	}
 	home, _ := os.UserHomeDir()
 	for _, base := range []string{os.Getenv("LOCALAPPDATA"), filepath.Join(home, "Documents"), filepath.Join(os.Getenv("OneDrive"), "Documents")} {
@@ -280,6 +329,35 @@ func (a *app) changeFolder(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (a *app) saveWindow(w http.ResponseWriter, r *http.Request) {
+	width, err1 := strconv.Atoi(r.FormValue("width"))
+	height, err2 := strconv.Atoi(r.FormValue("height"))
+	if r.Method != http.MethodPost || err1 != nil || err2 != nil || width < 300 || height < 200 || width > 20000 || height > 20000 {
+		http.Error(w, "bad size", http.StatusBadRequest)
+		return
+	}
+	a.mu.Lock()
+	if a.window.Max = r.FormValue("max") == "1"; !a.window.Max { // keep the size to restore to
+		a.window.Width, a.window.Height = width, height
+	}
+	win := a.window
+	a.mu.Unlock()
+	saveConfig(func(c *config) { c.Window = win })
+}
+
+// afterUpdate tidies up, and moves copies from before there was an installer
+// to their permanent place.
+func (a *app) afterUpdate() {
+	if target, err := install(); err != nil {
+		logf("install after update failed: %v", err)
+	} else if target != "" {
+		a.setNotice("The app is now installed. From now on, open it from the desktop or the Start menu. You can delete the file you downloaded.")
+	}
+	if exe, err := os.Executable(); err == nil {
+		cleanUp(exe)
+	}
+}
+
 // listen opens a new local port, or takes over the one passed on by the version
 // that just updated itself, so its open window keeps working.
 func listen() (net.Listener, string, error) {
@@ -314,13 +392,28 @@ func main() {
 		fmt.Println(version)
 		return
 	}
+	released := versionRE.MatchString(version)
+	handover := os.Getenv(envAddr) != ""
+	if released && !*noOpen && !handover {
+		target, err := install()
+		if err != nil {
+			logf("install failed, running from here: %v", err)
+		} else if target != "" && exec.Command(target, flag.Args()...).Start() == nil {
+			return
+		}
+	}
 	ln, token, err := listen()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	a := &app{folder: startFolder(), clients: map[chan string]bool{}, lastSeen: time.Now(),
-		token: token, host: ln.Addr().String()}
+	cfg := loadConfig()
+	a := &app{folder: startFolder(cfg), clients: map[chan string]bool{}, lastSeen: time.Now(),
+		token: token, host: ln.Addr().String(), window: cfg.Window}
+	checking := released && !*noUpdate && !handover
+	if checking {
+		a.updating.Phase = "checking"
+	}
 	a.poll()
 	a.poll()
 
@@ -333,6 +426,7 @@ func main() {
 	mux.HandleFunc("/save", a.guard(a.readSave))
 	mux.HandleFunc("/folder", a.guard(a.changeFolder))
 
+	mux.HandleFunc("/window", a.guard(a.saveWindow))
 	mux.HandleFunc("/quit", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			os.Exit(0)
@@ -354,12 +448,14 @@ func main() {
 	url := "http://" + a.host + "/?t=" + a.token
 	if *noOpen {
 		fmt.Println(url)
-	} else if err := openWindow(url); err != nil {
+	} else if err := openWindow(url, a.window); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if !*noUpdate {
+	if checking {
 		go a.autoUpdate()
+	} else if handover && released {
+		go a.afterUpdate()
 	}
 	fmt.Fprintln(os.Stderr, http.Serve(ln, mux))
 }

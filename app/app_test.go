@@ -98,7 +98,7 @@ func TestSelfUpdate(t *testing.T) {
 		}
 		cmd := exec.Command(exe, "-no-open")
 		cfg := t.TempDir()
-		cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+cfg, "APPDATA="+cfg)
+		cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+cfg, "APPDATA="+cfg, "LOCALAPPDATA="+cfg)
 		stdout, _ := cmd.StdoutPipe()
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

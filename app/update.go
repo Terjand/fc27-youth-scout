@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -52,7 +53,8 @@ func newer(latest, current string) bool {
 	return false
 }
 
-func fetch(url string, timeout time.Duration, limit int64) ([]byte, error) {
+// fetch downloads url, reporting progress in percent if the size is known.
+func fetch(url string, timeout time.Duration, limit int64, progress func(int)) ([]byte, error) {
 	client := &http.Client{Timeout: timeout}
 	resp, err := client.Get(url)
 	if err != nil {
@@ -62,119 +64,95 @@ func fetch(url string, timeout time.Duration, limit int64) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: %s", url, resp.Status)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err == nil && int64(len(b)) > limit {
-		err = errors.New("download is too large")
+	var b bytes.Buffer
+	last := -1
+	for {
+		n, err := io.CopyN(&b, resp.Body, 64<<10)
+		if int64(b.Len()) > limit {
+			return nil, errors.New("download is too large")
+		}
+		if resp.ContentLength > 0 && n > 0 && progress != nil {
+			if p := int(int64(b.Len()) * 100 / resp.ContentLength); p != last {
+				last = p
+				progress(p)
+			}
+		}
+		if err == io.EOF {
+			return b.Bytes(), nil
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
-	return b, err
 }
 
 // update installs a newer release over exe. It returns the new version, or ""
 // if there is nothing to do, and a function that puts the old version back.
-func update(exe string) (string, func(), error) {
-	b, err := fetch(updateBase+"/latest/download/version.json", 10*time.Second, 1<<16)
+func (a *app) update(exe string) (string, func(), error) {
+	b, err := fetch(updateBase+"/latest/download/version.json", 6*time.Second, 1<<16, nil)
 	if err != nil {
-		return "", nil, nil // offline or no release: not worth telling the user
-	}
-	var r release
-	if json.Unmarshal(b, &r) != nil || !newer(r.Version, version) {
+		logf("check failed: %v", err) // usually offline: not worth telling the user
 		return "", nil, nil
 	}
-	b, err = fetch(updateBase+"/download/"+r.Version+"/"+assetName, 5*time.Minute, maxDownload)
+	var r release
+	if err := json.Unmarshal(b, &r); err != nil || !newer(r.Version, version) {
+		logf("checked: latest is %q", r.Version)
+		return "", nil, nil
+	}
+	logf("downloading %s", r.Version)
+	a.setPhase("downloading", 0)
+	b, err = fetch(updateBase+"/download/"+r.Version+"/"+assetName, 5*time.Minute, maxDownload,
+		func(p int) { a.setPhase("downloading", p) })
 	if err != nil {
 		return "", nil, err
 	}
 	if sum := sha256.Sum256(b); !strings.EqualFold(hex.EncodeToString(sum[:]), r.SHA256) {
 		return "", nil, errors.New("the download is damaged")
 	}
-
-	tmp, err := os.CreateTemp(filepath.Dir(exe), "fc27-update-*.exe")
-	if err != nil {
-		return "", nil, err
-	}
-	defer os.Remove(tmp.Name()) // no-op once renamed
-	_, err = tmp.Write(b)
-	if e := tmp.Close(); err == nil {
-		err = e
-	}
-	if err == nil {
-		err = os.Chmod(tmp.Name(), 0o755)
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	// Make sure the new version starts here before replacing this one.
-	probe := exec.Command(tmp.Name(), "-version")
-	timer := time.AfterFunc(20*time.Second, func() {
-		if probe.Process != nil {
-			probe.Process.Kill()
-		}
-	})
-	out, err := probe.Output()
-	timer.Stop()
-	if err != nil || strings.TrimSpace(string(out)) != r.Version {
-		return "", nil, errors.New("the new version doesn't start on this computer")
-	}
-
-	// Windows can't overwrite a running program, but it can rename it.
-	old := fmt.Sprintf("%s.old-%d", exe, os.Getpid())
-	if err := os.Rename(exe, old); err != nil {
-		return "", nil, err
-	}
-	if err := os.Rename(tmp.Name(), exe); err != nil {
-		os.Rename(old, exe)
-		return "", nil, err
-	}
-	return r.Version, func() {
-		os.Remove(exe)
-		os.Rename(old, exe)
-	}, nil
+	a.setPhase("installing", 100)
+	undo, err := replaceExe(b, exe, r.Version)
+	return r.Version, undo, err
 }
 
-// autoUpdate updates in the background, then hands the open window to the new version.
+func (a *app) setPhase(phase string, percent int) {
+	a.mu.Lock()
+	a.updating = progress{phase, percent}
+	a.publish()
+	a.mu.Unlock()
+}
+
+func (a *app) setNotice(s string) {
+	a.mu.Lock()
+	a.notice = s
+	a.publish()
+	a.mu.Unlock()
+}
+
+// autoUpdate runs while the window shows the update screen. After an update it
+// hands the open window to the new version.
 func (a *app) autoUpdate() {
-	if version == "dev" {
-		return
-	}
+	defer a.setPhase("", 0)
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	if err != nil {
+		logf("can't find own path: %v", err)
 		return
 	}
-	removeOld(exe)
-	v, rollback, err := update(exe)
+	v, undo, err := a.update(exe)
 	if err == nil && v != "" {
 		cmd := exec.Command(exe, "-no-open")
 		cmd.Env = append(os.Environ(), envAddr+"="+a.host, envToken+"="+a.token)
 		if err = cmd.Start(); err == nil {
+			logf("installed %s, handing over", v)
 			os.Exit(0) // frees the port; the new version is waiting for it
 		}
-		rollback()
+		undo()
 	}
 	if err != nil {
-		a.mu.Lock()
-		a.notice = "Couldn't install the latest update (" + err.Error() + "). You can download it from GitHub."
-		a.mu.Unlock()
-		a.poll()
+		logf("update failed: %v", err)
+		a.setNotice("The latest update couldn't be installed. The app will try again next time.")
 	}
-}
-
-// removeOld deletes earlier versions, waiting a little for them to exit.
-func removeOld(exe string) {
-	dir, base := filepath.Split(exe)
-	for try := 0; try < 10; try++ {
-		entries, _ := os.ReadDir(dir)
-		left := false
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), base+".old-") && os.Remove(filepath.Join(dir, e.Name())) != nil {
-				left = true
-			}
-		}
-		if !left {
-			return
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
+	cleanUp(exe)
 }

@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
+<link rel="icon" href="data:image/png;base64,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">
 <title>FC 27 Youth Scout</title>
 <style>
 :root { color-scheme: light dark; --bg:#f4f6f5; --panel:#fff; --text:#17211d; --dim:#5d6b65; --line:#d8dfdb; --accent:#0b7a53; --sel:#e0f2ea; --bad:#b3261e; }
@@ -40,9 +41,19 @@ td.pot { font-weight:700; color:var(--accent); }
 #path { flex:1; min-width:120px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
 #status, #version { color:var(--dim); font-size:13px; margin:10px 0 0; }
 .follow { display:block; margin-bottom:10px; font-size:14px; }
+#splash { position:fixed; inset:0; z-index:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:var(--bg); }
+#splash[hidden] { display:none; }
+#phase { margin:0; }
+#track { width:240px; height:6px; border-radius:3px; background:var(--line); overflow:hidden; visibility:hidden; }
+#fill { height:100%; width:0; background:var(--accent); transition:width .15s; }
 </style>
 </head>
 <body>
+<div id="splash" role="status">
+  <img src="data:image/png;base64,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" alt="" width="64" height="64">
+  <p id="phase">Starting…</p>
+  <div id="track"><div id="fill"></div></div>
+</div>
 <header>
   <h1>FC 27 Youth Scout</h1>
   <form id="folderForm">
@@ -280,15 +291,46 @@ async function changeFolder(body) {
 
 const events = new EventSource(api("/events"));
 events.onmessage = e => update(JSON.parse(e.data));
-events.onerror = () => { $("status").textContent = "Lost contact with the app. If this stays, open it again."; };
+let lost = 0;
+events.onopen = () => clearTimeout(lost);
+events.onerror = () => {
+  clearTimeout(lost);
+  lost = setTimeout(() => { $("phase").textContent = "The app didn't restart. Close this window and open it again."; $("track").style.visibility = "hidden"; }, 30000);
+  $("status").textContent = "Lost contact with the app. If this stays, open it again."; };
 
 function savedAt(s) {
   const m = /(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)\d*$/.exec(s.name);
   return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : new Date(s.mtime);
 }
+const PHASES = {checking: "Checking for updates…", downloading: "Downloading update…", installing: "Installing update…"};
+function splash({phase, percent}) {
+  $("splash").hidden = !phase;
+  $("phase").textContent = PHASES[phase] || "Starting…";
+  $("track").style.visibility = phase && phase !== "checking" ? "visible" : "hidden";
+  $("fill").style.width = percent + "%";
+}
+
+// Restore the window size once per window, then report changes so it can be remembered.
+let sent = "";
+function keepWindowSize(saved) {
+  if (sent) return;
+  sent = "started";
+  const now = () => ({width: outerWidth, height: outerHeight, max: outerWidth >= screen.availWidth && outerHeight >= screen.availHeight ? "1" : ""});
+  if (!sessionStorage.sized && !saved.max && (Math.abs(outerWidth - saved.width) > 20 || Math.abs(outerHeight - saved.height) > 20)) resizeTo(saved.width, saved.height);
+  sessionStorage.sized = "1";
+  const report = () => {
+    const size = now(), key = JSON.stringify(size);
+    if (key === sent || document.hidden || size.width < 300 || size.height < 200) return;
+    sent = key;
+    navigator.sendBeacon(api("/window"), new URLSearchParams(size));
+  };
+  setTimeout(() => { sent = JSON.stringify(now()); setInterval(report, 1000); addEventListener("pagehide", report); }, 1500);
+}
 function update(state) {
   if (version && version !== state.version) return location.reload(); // the app just updated itself
   version = state.version;
+  splash(state.updating);
+  keepWindowSize(state.window);
   $("version").textContent = "Version " + version.replace(/^v/, "") + (state.notice ? ". " + state.notice : "");
   const newFolder = state.folder !== folder, oldNewest = saves[0]?.name;
   folder = state.folder;
